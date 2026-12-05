@@ -1,0 +1,116 @@
+{
+  "name": "Shopify: support handoff inbox",
+  "nodes": [
+    {
+      "id": "6d9ffef3-4193-40b5-aa03-4cf56522dd05",
+      "name": "Ticket from the chat assistant (POST /webhook/support-handoff)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "support-handoff",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "e79e1994-feb5-4900-a994-548c45e01472"
+    },
+    {
+      "id": "62da0e3e-386a-4935-a33c-15cd297feba6",
+      "name": "Build the ticket",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const t = $input.first().json.body || {};\nconst cut = (v, n) => String(v ?? '').slice(0, n);\nconst transcript = (Array.isArray(t.transcript) ? t.transcript : [])\n  .map((m) => (m.role === 'user' ? 'Customer: ' : 'Assistant: ') + cut(m.content, 1000)).join('\\n');\nreturn [{ json: {\n  received_at: cut(t.time, 40) || new Date().toISOString(),\n  customer_name: cut(t.customer_name, 120), customer_email: cut(t.customer_email, 200),\n  order: cut(t.order, 20), reason: cut(t.reason, 200), summary: cut(t.summary, 1000),\n  transcript: cut(transcript, 8000), status: 'open',\n} }];"
+      }
+    },
+    {
+      "id": "a9facefc-56fd-4f0d-a6b3-b01d032755a4",
+      "name": "Save to support_tickets table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID:support_tickets__",
+          "cachedResultName": "support_tickets"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "50ce56a4-8cde-4c5f-8369-9dcc0231ad29",
+      "name": "Post to Slack (turn on and add your webhook)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__SLACK_WEBHOOK_URL__",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: 'New support ticket: ' + $json.summary + ' (' + $json.customer_email + ')' }) }}",
+        "options": {}
+      },
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "Ticket from the chat assistant (POST /webhook/support-handoff)": {
+      "main": [
+        [
+          {
+            "node": "Build the ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the ticket": {
+      "main": [
+        [
+          {
+            "node": "Save to support_tickets table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to support_tickets table": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack (turn on and add your webhook)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Denver"
+  }
+}

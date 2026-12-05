@@ -1,0 +1,319 @@
+{
+  "name": "Shopify: daily sales summary",
+  "nodes": [
+    {
+      "id": "56df57b9-0897-46ef-a922-02e3db1d960b",
+      "name": "Every day at 8:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "38a8869e-ec88-4cc3-b0ad-fb8c0df30ddb",
+      "name": "Settings and day",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const store = '__SHOP__';\nconst apiVersion = '__API_VERSION__';\n// Default: yesterday in the store's time zone. \"Run now\" can pass ?day=today or ?day=2026-12-05.\nconst zone = 'America/Denver';\nconst query = $input.first().json.query || {};\nconst today = DateTime.now().setZone(zone).startOf('day');\nlet start = today.minus({ days: 1 });\nif (query.day === 'today') start = today;\nelse if (/^\\d{4}-\\d{2}-\\d{2}$/.test(query.day || '')) start = DateTime.fromISO(query.day, { zone });\nconst end = start.plus({ days: 1 });\nconst iso = (d) => d.toUTC().toISO({ suppressMilliseconds: true });\nreturn [{ json: { store, apiVersion, day: start.toISODate(), variables: {\n  day: `created_at:>='${iso(start)}' AND created_at:<'${iso(end)}'`,\n  open: \"fulfillment_status:unfulfilled AND status:open\",\n} } }];"
+      }
+    },
+    {
+      "id": "22ffeca7-35c4-4067-9681-07841dacffaf",
+      "name": "Get Shopify token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $json.store }}/admin/oauth/access_token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{ \"grant_type\": \"client_credentials\" }",
+        "options": {}
+      },
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "__SHOPIFY_CREDENTIAL_ID__",
+          "name": "Shopify store app"
+        }
+      }
+    },
+    {
+      "id": "215df675-1c60-44db-9dcc-df33a4905389",
+      "name": "Fetch the day's orders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $('Settings and day').first().json.store }}/admin/api/{{ $('Settings and day').first().json.apiVersion }}/graphql.json",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Shopify-Access-Token",
+              "value": "={{ $json.access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: \"query($day: String!, $open: String!) {\\n  day: orders(first: 250, query: $day) { nodes {\\n    name cancelledAt totalPriceSet { shopMoney { amount } }\\n    lineItems(first: 20) { nodes { title quantity } }\\n  } }\\n  open: orders(first: 100, query: $open, sortKey: CREATED_AT) { nodes { name createdAt } }\\n}\", variables: $('Settings and day').first().json.variables }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "fcb47db9-b506-4917-bca4-ad905c856242",
+      "name": "Work out the numbers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const s = $('Settings and day').first().json;\nconst res = $input.first().json;\nif (res.errors) throw new Error('Shopify returned: ' + JSON.stringify(res.errors).slice(0, 300));\nconst orders = res.data.day.nodes;\nconst live = orders.filter((o) => !o.cancelledAt);\nconst revenue = live.reduce((sum, o) => sum + Number(o.totalPriceSet.shopMoney.amount), 0);\nconst qty = {};\nfor (const o of live) for (const li of o.lineItems.nodes) qty[li.title] = (qty[li.title] || 0) + li.quantity;\nconst top = Object.entries(qty).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, q]) => `${t} (${q})`);\nconst twoDaysAgo = Date.now() - 2 * 24 * 3600e3;\nconst open = res.data.open.nodes;\nconst late = open.filter((o) => new Date(o.createdAt).getTime() < twoDaysAgo).map((o) => o.name);\nconst facts = {\n  day: s.day, orders: live.length, cancelled: orders.length - live.length,\n  revenue: '$' + revenue.toFixed(2), average_order: live.length ? '$' + (revenue / live.length).toFixed(2) : '$0.00',\n  top_products: top, waiting_to_ship: open.length, waiting_more_than_2_days: late,\n};\nreturn [{ json: { ...facts, prompt: 'FACTS: ' + JSON.stringify(facts) } }];"
+      }
+    },
+    {
+      "id": "4549ce42-e513-4182-9ee5-d52acad96130",
+      "name": "Write the summary (Gemini)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ systemInstruction: { parts: [{ text: \"You write the morning sales note for the owner of a small online store. Use only the FACTS, with the exact numbers. 3 to 5 short sentences, plain text, no headings, bullets or emojis. Start with the date (FACTS.day, written like \\\"Dec 4\\\"), then orders and revenue. Never say \\\"yesterday\\\" or \\\"today\\\". If waiting_more_than_2_days is not empty, say those orders need shipping today, by number. If there were no orders, say so plainly. No advice beyond the facts.\" }] }, contents: [{ role: 'user', parts: [{ text: $json.prompt }] }], generationConfig: { temperature: 0.3, responseMimeType: 'application/json', responseJsonSchema: {\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\"} },\"required\":[\"summary\"]} } }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1500
+            }
+          }
+        }
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "__GEMINI_CREDENTIAL_ID__",
+          "name": "Gemini API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "6bcb8310-c463-4414-9786-cb5d98a99918",
+      "name": "Build the summary record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const f = $('Work out the numbers').first().json;\nconst text = $input.first().json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\nlet summary = '';\ntry { summary = JSON.parse(text).summary || ''; } catch {}\nif (!summary) summary = `${f.day}: ${f.orders} orders, ${f.revenue} revenue, ${f.waiting_to_ship} waiting to ship.`;\nreturn [{ json: {\n  day: f.day, orders: String(f.orders), revenue: f.revenue, average_order: f.average_order, cancelled: String(f.cancelled),\n  top_products: f.top_products.join('; '), waiting_to_ship: String(f.waiting_to_ship),\n  late_orders: f.waiting_more_than_2_days.join(', '), summary,\n} }];"
+      }
+    },
+    {
+      "id": "f22d685f-9381-4f7b-a474-81a2bc465c92",
+      "name": "Save to daily_summaries table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        2160,
+        300
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID:daily_summaries__",
+          "cachedResultName": "daily_summaries"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "aaa13505-a770-43da-838c-27c756674d6f",
+      "name": "Post to Slack (turn on and add your webhook)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__SLACK_WEBHOOK_URL__",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.summary }) }}",
+        "options": {}
+      },
+      "disabled": true
+    },
+    {
+      "id": "cf496748-5b7b-4be9-a6df-93795490ccde",
+      "name": "Run now (GET /webhook/run-daily-summary?day=today)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        480,
+        420
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "run-daily-summary",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "efaed3fc-dcec-4f93-9165-a08d943b505d"
+    }
+  ],
+  "connections": {
+    "Every day at 8:00": {
+      "main": [
+        [
+          {
+            "node": "Settings and day",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings and day": {
+      "main": [
+        [
+          {
+            "node": "Get Shopify token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Shopify token": {
+      "main": [
+        [
+          {
+            "node": "Fetch the day's orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch the day's orders": {
+      "main": [
+        [
+          {
+            "node": "Work out the numbers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Work out the numbers": {
+      "main": [
+        [
+          {
+            "node": "Write the summary (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write the summary (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Build the summary record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the summary record": {
+      "main": [
+        [
+          {
+            "node": "Save to daily_summaries table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to daily_summaries table": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack (turn on and add your webhook)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (GET /webhook/run-daily-summary?day=today)": {
+      "main": [
+        [
+          {
+            "node": "Settings and day",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Denver"
+  }
+}

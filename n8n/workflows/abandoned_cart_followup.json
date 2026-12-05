@@ -1,0 +1,287 @@
+{
+  "name": "Shopify: abandoned cart follow-up drafts",
+  "nodes": [
+    {
+      "id": "887ecc90-ddcd-497c-a0af-0f787015ff80",
+      "name": "Every hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2315c346-9d57-459a-a94a-7cb9e8c6f2eb",
+      "name": "Settings and time window",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const store = '__SHOP__';\nconst apiVersion = '__API_VERSION__';\n// Carts left between 48 hours and MIN_AGE minutes ago. \"Run now\" can pass ?min_age=0 for testing.\nconst query = $input.first().json.query || {};\nconst minAgeMinutes = query.min_age !== undefined ? Number(query.min_age) : 60;\nconst since = new Date(Date.now() - 48 * 3600e3).toISOString();\n// ?sample=1 adds one fictional cart, to test the email step when the store has no abandoned checkouts.\nconst sample = query.sample === '1';\nreturn [{ json: { store, apiVersion, minAgeMinutes, sample, variables: { q: `created_at:>='${since}'` } } }];"
+      }
+    },
+    {
+      "id": "fd0e5f50-c708-4e5f-ad87-40b877d810fb",
+      "name": "Get Shopify token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $json.store }}/admin/oauth/access_token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{ \"grant_type\": \"client_credentials\" }",
+        "options": {}
+      },
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "__SHOPIFY_CREDENTIAL_ID__",
+          "name": "Shopify store app"
+        }
+      }
+    },
+    {
+      "id": "0b9bfaed-99dd-4b0e-bfd4-6160669c6f4e",
+      "name": "Fetch abandoned checkouts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $('Settings and time window').first().json.store }}/admin/api/{{ $('Settings and time window').first().json.apiVersion }}/graphql.json",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Shopify-Access-Token",
+              "value": "={{ $json.access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: \"query($q: String!) {\\n  abandonedCheckouts(first: 50, query: $q, sortKey: CREATED_AT, reverse: true) { nodes {\\n    id name createdAt completedAt abandonedCheckoutUrl\\n    customer { firstName defaultEmailAddress { emailAddress } }\\n    totalPriceSet { shopMoney { amount currencyCode } }\\n    lineItems(first: 10) { nodes { title variantTitle quantity } }\\n  } }\\n}\", variables: $('Settings and time window').first().json.variables }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "30932572-9934-4fac-a5c6-c7f74a3fed97",
+      "name": "Pick carts to follow up",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const s = $('Settings and time window').first().json;\nconst res = $input.first().json;\nif (res.errors) throw new Error('Shopify returned: ' + JSON.stringify(res.errors).slice(0, 300));\nconst state = $getWorkflowStaticData('global');\nconst done = new Set(state.drafted || []);\nconst cutoff = Date.now() - s.minAgeMinutes * 60e3;\nconst nodes = [...res.data.abandonedCheckouts.nodes];\nif (s.sample) nodes.push({\n  id: 'sample-' + Date.now(), name: 'SAMPLE', createdAt: new Date(Date.now() - 3 * 3600e3).toISOString(), completedAt: null,\n  abandonedCheckoutUrl: 'https://' + s.store + '/checkouts/sample',\n  customer: { firstName: 'Jake', defaultEmailAddress: { emailAddress: 'jake.miller@example.com' } },\n  totalPriceSet: { shopMoney: { amount: '724.90', currencyCode: 'USD' } },\n  lineItems: { nodes: [\n    { title: 'The Complete Snowboard', variantTitle: 'Powder', quantity: 1 },\n    { title: 'Selling Plans Ski Wax', variantTitle: 'Selling Plans Ski Wax', quantity: 1 },\n  ] },\n});\nconst carts = nodes.filter((c) =>\n  !c.completedAt && !done.has(c.id) && new Date(c.createdAt).getTime() <= cutoff &&\n  c.customer?.defaultEmailAddress?.emailAddress && c.lineItems.nodes.length);\nstate.drafted = [...done, ...carts.map((c) => c.id)].slice(-1000);\n\nreturn carts.map((c) => {\n  const total = Number(c.totalPriceSet.shopMoney.amount);\n  const items = c.lineItems.nodes.map((li) => `${li.quantity} x ${li.title}${li.variantTitle && !['Default Title', li.title].includes(li.variantTitle) ? ' (' + li.variantTitle + ')' : ''}`);\n  const facts = {\n    store: 'Peak and Pine Outfitters',\n    first_name: c.customer.firstName || '',\n    items,\n    cart_total: '$' + total.toFixed(2),\n    free_standard_shipping: total > 100,\n    support_email: 'support@peakandpine.example',\n  };\n  return { json: {\n    checkout: c.name, created_at: c.createdAt, first_name: facts.first_name,\n    email: c.customer.defaultEmailAddress.emailAddress, cart_total: facts.cart_total,\n    items: items.join('; '), recovery_url: c.abandonedCheckoutUrl,\n    prompt: 'Write the follow-up email for this cart. FACTS: ' + JSON.stringify(facts),\n  } };\n});"
+      }
+    },
+    {
+      "id": "f6a85670-ffb8-488b-9d3b-27a2d677ea2f",
+      "name": "Write the follow-up email (Gemini)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ systemInstruction: { parts: [{ text: \"You write short, friendly cart reminder emails for an outdoor gear shop. Use only the FACTS. Mention the items by name. If free_standard_shipping is true you may say standard shipping is free; otherwise say nothing about shipping cost. Never invent discounts, deadlines, stock levels or prices. Offer help with sizing via the support email. Body: 50 to 100 words, plain text, no emojis, start with \\\"Hi <first_name>,\\\" (or \\\"Hi there,\\\" if no name), do not include any link (it is added after your text), end with \\\"The Peak and Pine team\\\". Subject: under 60 characters, no clickbait.\" }] }, contents: [{ role: 'user', parts: [{ text: $json.prompt }] }], generationConfig: { temperature: 0.3, responseMimeType: 'application/json', responseJsonSchema: {\"type\":\"object\",\"properties\":{\"subject\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"} },\"required\":[\"subject\",\"body\"]} } }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1500
+            }
+          }
+        }
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "__GEMINI_CREDENTIAL_ID__",
+          "name": "Gemini API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "6f38b4ac-91b8-4e4e-be52-f86f5d5b5a55",
+      "name": "Build the draft record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const carts = $('Pick carts to follow up').all();\nreturn $input.all().map((item, i) => {\n  const c = carts[i].json;\n  const text = item.json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\n  let draft;\n  try { draft = JSON.parse(text); } catch { draft = {}; }\n  const body = (draft.body || '').trim();\n  return { json: {\n    created_at: c.created_at, checkout: c.checkout, first_name: c.first_name, email: c.email,\n    cart_total: c.cart_total, items: c.items, recovery_url: c.recovery_url,\n    subject: (draft.subject || 'You left something in your cart').trim(),\n    body: body ? body.replace(/\\n*The Peak and Pine team\\s*$/, '') + '\\n\\nFinish your order here: ' + c.recovery_url + '\\n\\nThe Peak and Pine team' : '',\n    status: c.checkout === 'SAMPLE' ? 'sample test, do not send' : body ? 'draft, review before sending' : 'AI draft failed, write by hand',\n  } };\n});"
+      }
+    },
+    {
+      "id": "dbe006eb-1fa5-4093-a7f3-1a67b9cb2ef8",
+      "name": "Save to cart_followups table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        2160,
+        300
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID:cart_followups__",
+          "cachedResultName": "cart_followups"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a9ef39ee-e929-45f2-92ce-99dd4674fa5f",
+      "name": "Run now (GET /webhook/run-cart-followups?min_age=0)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        480,
+        420
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "run-cart-followups",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "dfe1a031-9f26-42f1-91b6-22b956fb0ace"
+    }
+  ],
+  "connections": {
+    "Every hour": {
+      "main": [
+        [
+          {
+            "node": "Settings and time window",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings and time window": {
+      "main": [
+        [
+          {
+            "node": "Get Shopify token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Shopify token": {
+      "main": [
+        [
+          {
+            "node": "Fetch abandoned checkouts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch abandoned checkouts": {
+      "main": [
+        [
+          {
+            "node": "Pick carts to follow up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick carts to follow up": {
+      "main": [
+        [
+          {
+            "node": "Write the follow-up email (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write the follow-up email (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Build the draft record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the draft record": {
+      "main": [
+        [
+          {
+            "node": "Save to cart_followups table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (GET /webhook/run-cart-followups?min_age=0)": {
+      "main": [
+        [
+          {
+            "node": "Settings and time window",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Denver"
+  }
+}

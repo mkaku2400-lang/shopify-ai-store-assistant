@@ -1,0 +1,246 @@
+{
+  "name": "Shopify: new order alert",
+  "nodes": [
+    {
+      "id": "6fd659e0-7930-4bfa-b8ca-c780f86e4901",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "e068e4e1-c7ca-4a59-98d4-137b1018ab82",
+      "name": "Settings and time window",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const store = '__SHOP__';\nconst apiVersion = '__API_VERSION__';\n// Look back to the last check (2 minutes of overlap, duplicates are skipped below).\n// The first run looks back 24 hours.\nconst state = $getWorkflowStaticData('global');\nconst now = new Date();\nconst since = state.lastCheck\n  ? new Date(new Date(state.lastCheck).getTime() - 2 * 60e3).toISOString()\n  : new Date(now.getTime() - 24 * 3600e3).toISOString();\nreturn [{ json: { store, apiVersion, checkedAt: now.toISOString(), variables: { q: `created_at:>='${since}'` } } }];"
+      }
+    },
+    {
+      "id": "04137c72-d7d1-408f-b630-a4abe4ae886f",
+      "name": "Get Shopify token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $json.store }}/admin/oauth/access_token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{ \"grant_type\": \"client_credentials\" }",
+        "options": {}
+      },
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "__SHOPIFY_CREDENTIAL_ID__",
+          "name": "Shopify store app"
+        }
+      }
+    },
+    {
+      "id": "98ab4853-9425-46b3-903f-f272357ab561",
+      "name": "Fetch new orders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://{{ $('Settings and time window').first().json.store }}/admin/api/{{ $('Settings and time window').first().json.apiVersion }}/graphql.json",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Shopify-Access-Token",
+              "value": "={{ $json.access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: \"query($q: String!) {\\n  orders(first: 50, query: $q, sortKey: CREATED_AT) { nodes {\\n    id name createdAt email cancelledAt displayFinancialStatus\\n    totalPriceSet { shopMoney { amount currencyCode } }\\n    customer { firstName lastName numberOfOrders }\\n    shippingAddress { city provinceCode countryCodeV2 }\\n    lineItems(first: 20) { nodes { title quantity } }\\n  } }\\n}\", variables: $('Settings and time window').first().json.variables }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "4233f1b1-aabc-44b2-bd1a-c7320693ffb9",
+      "name": "Build one alert per new order",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const s = $('Settings and time window').first().json;\nconst res = $input.first().json;\nif (res.errors) throw new Error('Shopify returned: ' + JSON.stringify(res.errors).slice(0, 300));\nconst state = $getWorkflowStaticData('global');\nconst seen = new Set(state.seen || []);\nconst fresh = res.data.orders.nodes.filter((o) => !seen.has(o.id) && !o.cancelledAt);\nstate.seen = [...seen, ...res.data.orders.nodes.map((o) => o.id)].slice(-1000);\nstate.lastCheck = s.checkedAt;\n\nconst HIGH_VALUE = 500;\nreturn fresh.map((o) => {\n  const money = o.totalPriceSet.shopMoney;\n  const total = Number(money.amount);\n  const name = [o.customer?.firstName, o.customer?.lastName].filter(Boolean).join(' ') || 'Guest';\n  const a = o.shippingAddress || {};\n  const shipTo = [a.city, a.provinceCode, a.countryCodeV2].filter(Boolean).join(', ');\n  const items = o.lineItems.nodes.map((li) => `${li.quantity} x ${li.title}`).join('; ');\n  const flags = [];\n  if (total >= HIGH_VALUE) flags.push('high value');\n  if (String(o.customer?.numberOfOrders) === '1') flags.push('first order from this customer');\n  if (a.countryCodeV2 && a.countryCodeV2 !== 'US') flags.push('ships outside the US');\n  if (o.displayFinancialStatus !== 'PAID') flags.push('payment ' + o.displayFinancialStatus.toLowerCase());\n  const text = `New order ${o.name}: $${total.toFixed(2)} from ${name}${shipTo ? ' (' + shipTo + ')' : ''}. ${items}.` +\n    (flags.length ? ' Note: ' + flags.join(', ') + '.' : '');\n  return { json: {\n    created_at: o.createdAt, order: o.name, customer: name, email: o.email || '', total: `${total.toFixed(2)} ${money.currencyCode}`,\n    items, ship_to: shipTo, flags: flags.join(', '), alert_text: text,\n  } };\n});"
+      }
+    },
+    {
+      "id": "ba7262b8-b830-4335-b892-d33464bf3b1e",
+      "name": "Save to order_alerts table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        300
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__TABLE_ID:order_alerts__",
+          "cachedResultName": "order_alerts"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a7584572-3c9c-4c71-9502-94e76c1547ea",
+      "name": "Post to Slack (turn on and add your webhook)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__SLACK_WEBHOOK_URL__",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.alert_text }) }}",
+        "options": {}
+      },
+      "disabled": true
+    },
+    {
+      "id": "709d8dda-700f-4173-a878-4ca205de88ac",
+      "name": "Run now (GET /webhook/run-order-alerts)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        480,
+        420
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "run-order-alerts",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "c4f384a1-9c5f-4035-b486-ef470d9c226b"
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "Settings and time window",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings and time window": {
+      "main": [
+        [
+          {
+            "node": "Get Shopify token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Shopify token": {
+      "main": [
+        [
+          {
+            "node": "Fetch new orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch new orders": {
+      "main": [
+        [
+          {
+            "node": "Build one alert per new order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build one alert per new order": {
+      "main": [
+        [
+          {
+            "node": "Save to order_alerts table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to order_alerts table": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack (turn on and add your webhook)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (GET /webhook/run-order-alerts)": {
+      "main": [
+        [
+          {
+            "node": "Settings and time window",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Denver"
+  }
+}
