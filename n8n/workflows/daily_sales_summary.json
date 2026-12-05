@@ -2,7 +2,7 @@
   "name": "Shopify: daily sales summary",
   "nodes": [
     {
-      "id": "56df57b9-0897-46ef-a922-02e3db1d960b",
+      "id": "161ed44b-bc35-4309-baa3-ac5ca00cf07f",
       "name": "Every day at 8:00",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -24,7 +24,7 @@
       }
     },
     {
-      "id": "38a8869e-ec88-4cc3-b0ad-fb8c0df30ddb",
+      "id": "c55d5c81-b93e-49d7-a0ba-35ab15821891",
       "name": "Settings and day",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -37,7 +37,7 @@
       }
     },
     {
-      "id": "22ffeca7-35c4-4067-9681-07841dacffaf",
+      "id": "d078138a-3a56-4590-bf6c-ef9bb2f02dad",
       "name": "Get Shopify token",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -63,7 +63,7 @@
       }
     },
     {
-      "id": "215df675-1c60-44db-9dcc-df33a4905389",
+      "id": "bda45a3a-b4af-4fd6-8149-95fcb1a7f621",
       "name": "Fetch the day's orders",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -90,7 +90,7 @@
       }
     },
     {
-      "id": "fcb47db9-b506-4917-bca4-ad905c856242",
+      "id": "e1ce8ac7-4f21-4659-8013-13a307026676",
       "name": "Work out the numbers",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -103,7 +103,7 @@
       }
     },
     {
-      "id": "4549ce42-e513-4182-9ee5-d52acad96130",
+      "id": "463bca1e-c341-4e36-ac83-d7effbfa921c",
       "name": "Write the summary (Gemini)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -139,7 +139,7 @@
       "waitBetweenTries": 3000
     },
     {
-      "id": "6bcb8310-c463-4414-9786-cb5d98a99918",
+      "id": "ecd23521-b711-4f99-bfce-c6deaee067f5",
       "name": "Build the summary record",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -152,7 +152,7 @@
       }
     },
     {
-      "id": "f22d685f-9381-4f7b-a474-81a2bc465c92",
+      "id": "126d9965-5cf4-4f30-b025-44d8bfa332d2",
       "name": "Save to daily_summaries table",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1,
@@ -175,7 +175,7 @@
       }
     },
     {
-      "id": "aaa13505-a770-43da-838c-27c756674d6f",
+      "id": "365107ae-234e-4b59-80e3-8df9a9999e54",
       "name": "Post to Slack (turn on and add your webhook)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -194,7 +194,7 @@
       "disabled": true
     },
     {
-      "id": "cf496748-5b7b-4be9-a6df-93795490ccde",
+      "id": "934006c3-576d-48e5-bb29-b18d9ad892b7",
       "name": "Run now (GET /webhook/run-daily-summary?day=today)",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -208,7 +208,7 @@
         "responseMode": "onReceived",
         "options": {}
       },
-      "webhookId": "efaed3fc-dcec-4f93-9165-a08d943b505d"
+      "webhookId": "78233d0a-80d4-4c7a-a242-dd7fd60a7aed"
     }
   ],
   "connections": {

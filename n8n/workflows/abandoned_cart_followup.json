@@ -2,7 +2,7 @@
   "name": "Shopify: abandoned cart follow-up drafts",
   "nodes": [
     {
-      "id": "887ecc90-ddcd-497c-a0af-0f787015ff80",
+      "id": "cd8803cb-d5ac-4695-b857-99e892c9a236",
       "name": "Every hour",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -22,7 +22,7 @@
       }
     },
     {
-      "id": "2315c346-9d57-459a-a94a-7cb9e8c6f2eb",
+      "id": "ab6d6e98-d44f-4a05-a7e6-ebcea8abd6cf",
       "name": "Settings and time window",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -35,7 +35,7 @@
       }
     },
     {
-      "id": "fd0e5f50-c708-4e5f-ad87-40b877d810fb",
+      "id": "ff0af064-d0a3-4bbc-90d6-c3d69d102e44",
       "name": "Get Shopify token",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -61,7 +61,7 @@
       }
     },
     {
-      "id": "0b9bfaed-99dd-4b0e-bfd4-6160669c6f4e",
+      "id": "6eda2303-0b94-4b20-8834-5bdfa171895f",
       "name": "Fetch abandoned checkouts",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -88,7 +88,7 @@
       }
     },
     {
-      "id": "30932572-9934-4fac-a5c6-c7f74a3fed97",
+      "id": "4a4672e6-03e4-42d4-af95-8a12fbc450df",
       "name": "Pick carts to follow up",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -101,7 +101,7 @@
       }
     },
     {
-      "id": "f6a85670-ffb8-488b-9d3b-27a2d677ea2f",
+      "id": "9611252f-5d22-47ec-9a4b-7c2ac0044ef9",
       "name": "Write the follow-up email (Gemini)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -137,7 +137,7 @@
       "waitBetweenTries": 3000
     },
     {
-      "id": "6f38b4ac-91b8-4e4e-be52-f86f5d5b5a55",
+      "id": "a0cbec12-8855-4929-be59-e69d1af19ef7",
       "name": "Build the draft record",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -150,7 +150,7 @@
       }
     },
     {
-      "id": "dbe006eb-1fa5-4093-a7f3-1a67b9cb2ef8",
+      "id": "8c8798d3-66fa-422b-8a53-aebc4fdb967b",
       "name": "Save to cart_followups table",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1,
@@ -173,7 +173,7 @@
       }
     },
     {
-      "id": "a9ef39ee-e929-45f2-92ce-99dd4674fa5f",
+      "id": "e7f30d30-31c1-4f16-b25c-24cdd1738e7e",
       "name": "Run now (GET /webhook/run-cart-followups?min_age=0)",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -187,7 +187,7 @@
         "responseMode": "onReceived",
         "options": {}
       },
-      "webhookId": "dfe1a031-9f26-42f1-91b6-22b956fb0ace"
+      "webhookId": "b2719d9b-ff02-4eeb-aae0-ebdc409e6c1c"
     }
   ],
   "connections": {

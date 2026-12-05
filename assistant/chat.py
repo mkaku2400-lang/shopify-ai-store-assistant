@@ -33,12 +33,16 @@ def gather_facts(shop: Shopify, plan: brain.Plan, message: str) -> dict:
     if plan.intent in ("order_status", "human") and (plan.order_number or plan.email or plan.intent == "order_status"):
         facts["order_lookup"] = store.lookup_order(shop, plan.order_number, plan.email)
     if plan.intent == "human":
+        # An order named with an email that does not match it means the details are mixed up: ask again.
+        email_matches_order = (facts.get("order_lookup") or {}).get("reason") != "no_match"
         facts["handoff"] = {
             "reason": plan.handoff_reason,
             "customer_name": plan.customer_name,
             "customer_email": plan.email,
-            "have_contact_details": bool(plan.customer_name and "@" in plan.email),
+            "have_contact_details": bool(plan.customer_name and "@" in plan.email and email_matches_order),
         }
+        if not email_matches_order:
+            facts["handoff"]["note"] = "The email does not match that order. Ask for the name and the email used on the order."
     return facts
 
 
@@ -81,7 +85,7 @@ def handle_turn(settings: Settings, shop: Shopify, session: Session, message: st
     session.history += [{"role": "user", "content": message}, {"role": "assistant", "content": answer.reply}]
     ticket = None
     # Only open a ticket once the team can reach the customer, whatever the model said.
-    can_contact = "@" in plan.email
+    can_contact = "@" in plan.email and (facts.get("order_lookup") or {}).get("reason") != "no_match"
     if answer.handoff and can_contact and not session.handed_off:
         session.handed_off = True
         ticket = record_handoff(settings, session, plan, answer, facts)

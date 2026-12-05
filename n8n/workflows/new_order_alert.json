@@ -2,7 +2,7 @@
   "name": "Shopify: new order alert",
   "nodes": [
     {
-      "id": "6fd659e0-7930-4bfa-b8ca-c780f86e4901",
+      "id": "071e6c9c-f59d-4913-8412-db5e6e57bf2e",
       "name": "Every 5 minutes",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -22,7 +22,7 @@
       }
     },
     {
-      "id": "e068e4e1-c7ca-4a59-98d4-137b1018ab82",
+      "id": "6d950aff-a739-4d77-b0d0-2676c947eafd",
       "name": "Settings and time window",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -35,7 +35,7 @@
       }
     },
     {
-      "id": "04137c72-d7d1-408f-b630-a4abe4ae886f",
+      "id": "3505343c-f0ad-49f0-b8ee-176aefafb666",
       "name": "Get Shopify token",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -61,7 +61,7 @@
       }
     },
     {
-      "id": "98ab4853-9425-46b3-903f-f272357ab561",
+      "id": "10ffd5e9-b05f-4c07-bc26-1d8dc36610f5",
       "name": "Fetch new orders",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -88,7 +88,7 @@
       }
     },
     {
-      "id": "4233f1b1-aabc-44b2-bd1a-c7320693ffb9",
+      "id": "a0fd2892-a083-4660-a866-a0afdd5dd990",
       "name": "Build one alert per new order",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -101,7 +101,7 @@
       }
     },
     {
-      "id": "ba7262b8-b830-4335-b892-d33464bf3b1e",
+      "id": "5896e8f5-e819-4aa2-adb3-93955af63fd1",
       "name": "Save to order_alerts table",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1,
@@ -124,7 +124,7 @@
       }
     },
     {
-      "id": "a7584572-3c9c-4c71-9502-94e76c1547ea",
+      "id": "729531de-4f2e-46f0-8e36-736ac83331c4",
       "name": "Post to Slack (turn on and add your webhook)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -143,7 +143,7 @@
       "disabled": true
     },
     {
-      "id": "709d8dda-700f-4173-a878-4ca205de88ac",
+      "id": "a2a651f0-2f5f-4fdf-9e28-779de95dd3f5",
       "name": "Run now (GET /webhook/run-order-alerts)",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -157,7 +157,7 @@
         "responseMode": "onReceived",
         "options": {}
       },
-      "webhookId": "c4f384a1-9c5f-4035-b486-ef470d9c226b"
+      "webhookId": "1314e5fa-ff2a-48b9-a6dd-5fa6eda1a2f8"
     }
   ],
   "connections": {

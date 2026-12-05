@@ -2,7 +2,7 @@
   "name": "Shopify: support handoff inbox",
   "nodes": [
     {
-      "id": "6d9ffef3-4193-40b5-aa03-4cf56522dd05",
+      "id": "0cc6f5c9-7408-42d1-8cc8-d8e53e4da7c3",
       "name": "Ticket from the chat assistant (POST /webhook/support-handoff)",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -16,10 +16,10 @@
         "responseMode": "onReceived",
         "options": {}
       },
-      "webhookId": "e79e1994-feb5-4900-a994-548c45e01472"
+      "webhookId": "55b996a4-b52d-44f0-a889-4dd0f84c8f00"
     },
     {
-      "id": "62da0e3e-386a-4935-a33c-15cd297feba6",
+      "id": "65d2dc04-a500-4263-a7bb-40e58369d40d",
       "name": "Build the ticket",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -32,7 +32,7 @@
       }
     },
     {
-      "id": "a9facefc-56fd-4f0d-a6b3-b01d032755a4",
+      "id": "9cda1d0a-b469-44be-b328-661a04d3a547",
       "name": "Save to support_tickets table",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1,
@@ -55,7 +55,7 @@
       }
     },
     {
-      "id": "50ce56a4-8cde-4c5f-8369-9dcc0231ad29",
+      "id": "34e3a011-29af-496c-9dce-bfa71b2597f7",
       "name": "Post to Slack (turn on and add your webhook)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
